@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart' hide ActivityType;
+import 'package:permission_handler/permission_handler.dart';
 import 'active_session_page.dart';
 import 'tracking_service.dart';
 import 'activity_settings_page.dart';
@@ -84,8 +85,21 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
 
     permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
+      final bgStatus = await Permission.locationAlways.status;
+      if (!bgStatus.isGranted && mounted) {
+        final proceed = await showBackgroundLocationDisclosure(context);
+        if (!proceed) return;
+      }
+
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) return;
+
+      if (permission == LocationPermission.always || permission == LocationPermission.whileInUse) {
+        final currentBg = await Permission.locationAlways.status;
+        if (!currentBg.isGranted) {
+          await Permission.locationAlways.request();
+        }
+      }
     }
     
     if (permission == LocationPermission.deniedForever) return;

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -158,6 +159,8 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                 () => _manageNotifications(ctx)),
             ])),
             SliverToBoxAdapter(child: _settingsGroup('Support & Feedback', [
+              _settingTile(Icons.email_outlined, kTeal, 'Contact Support', 'hello@fit24.global', 
+                () => _contactSupport(ctx)),
               _settingTile(Icons.help_outline_rounded, Colors.white38, 'Help Center', '', 
                 () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpCenterPage()))),
               _settingTile(Icons.star_border_rounded, kAmber, 'Rate Fit24', 'Version 1.0.2', 
@@ -661,6 +664,31 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ],
       ),
     );
+  }
+
+  Future<void> _contactSupport(BuildContext ctx) async {
+    final Uri emailLaunchUri = Uri(
+      scheme: 'mailto',
+      path: 'hello@fit24.global',
+      query: 'subject=Fit24 Support Request',
+    );
+    try {
+      if (await canLaunchUrl(emailLaunchUri)) {
+        await launchUrl(emailLaunchUri);
+      } else {
+        if (ctx.mounted) {
+          ScaffoldMessenger.of(ctx).showSnackBar(
+            const SnackBar(content: Text('Could not open email client.'), backgroundColor: kCoral),
+          );
+        }
+      }
+    } catch (e) {
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          const SnackBar(content: Text('Could not open email client.'), backgroundColor: kCoral),
+        );
+      }
+    }
   }
 }
 

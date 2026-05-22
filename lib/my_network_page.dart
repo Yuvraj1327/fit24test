@@ -567,7 +567,7 @@ class _MyNetworkPageState extends ConsumerState<MyNetworkPage> {
           const Spacer(),
           Text('$count Users', style: const TextStyle(color: Colors.white38, fontSize: 12)),
           const SizedBox(width: 12),
-          Text('+\$${NumberFormat.compact().format(points)}', style: const TextStyle(color: kBlue, fontSize: 13, fontWeight: FontWeight.w800)),
+          Text('💰 ${NumberFormat.compact().format(points)}', style: const TextStyle(color: kBlue, fontSize: 13, fontWeight: FontWeight.w800)),
         ],
       ),
     );

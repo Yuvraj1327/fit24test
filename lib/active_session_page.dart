@@ -27,6 +27,54 @@ class _ActiveSessionPageState extends ConsumerState<ActiveSessionPage> {
           CameraUpdate.newLatLng(next.route.last),
         );
       }
+
+      // Speed limit exceeded — show message and pop back
+      if (next.speedLimitExceeded && !(previous?.speedLimitExceeded ?? false)) {
+        final limit = kSpeedLimits[next.type] ?? 20.0;
+        notifier.clearSpeedViolation();
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF111418),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            icon: Container(
+              width: 64, height: 64,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: kCoral.withOpacity(0.15),
+              ),
+              child: const Icon(Icons.speed_rounded, color: kCoral, size: 36),
+            ),
+            title: const Text(
+              'Speed Limit Exceeded',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20),
+            ),
+            content: Text(
+              'You exceeded the ${limit.toInt()} km/h speed limit for ${next.type.name}. '
+              'Your activity has been stopped to ensure fair tracking.',
+              style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
+            ),
+            actions: [
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kCoral,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.pop(context);
+                  },
+                  child: const Text('OK', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
     });
 
     return Scaffold(

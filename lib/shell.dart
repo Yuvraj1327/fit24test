@@ -57,6 +57,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     final alreadyAsked = prefs.getBool('permissions_requested') ?? false;
     if (alreadyAsked) return;
 
+    final bgStatusInitial = await Permission.locationAlways.status;
+    if (!bgStatusInitial.isGranted && mounted) {
+      final proceed = await showBackgroundLocationDisclosure(context);
+      if (!proceed) {
+        // If declined, still request others but skip location
+        await [Permission.activityRecognition, Permission.notification].request();
+        await prefs.setBool('permissions_requested', true);
+        return;
+      }
+    }
+
     // ── Step 1: Activity Recognition + Notifications + Fine Location ─────────
     // These can all be requested together in one batch.
     final results = await [
@@ -73,38 +84,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         results[Permission.location] == PermissionStatus.granted;
     if (locationGranted) {
       final bgStatus = await Permission.locationAlways.status;
-      if (!bgStatus.isGranted && mounted) {
-        final proceed = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            backgroundColor: kSurface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Text('Background Location Required', 
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-            content: const Text(
-              'FIT24 collects location data to enable fitness tracking and accurately record your walks and runs, even when the app is closed or not in use. This allows you to earn rewards for your physical activity throughout the day.',
-              style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.4),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Decline', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.w600)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kGreen,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Accept', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w800)),
-              ),
-            ],
-          ),
-        );
-        if (proceed == true) {
-          await Permission.locationAlways.request();
-        }
+      if (!bgStatus.isGranted) {
+        await Permission.locationAlways.request();
       }
     }
 
@@ -433,4 +414,215 @@ class SectionHeader extends StatelessWidget {
         ),
     ]),
   );
+}
+
+// ── PROMINENT DISCLOSURE — Background Location ───────────────────────────────
+// Full-screen disclosure page required by Google Play for apps that use
+// ACCESS_BACKGROUND_LOCATION. Must appear BEFORE the system permission dialog.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Shows the full-screen prominent disclosure and returns `true` if the user
+/// accepted, `false` if they declined.
+Future<bool> showBackgroundLocationDisclosure(BuildContext context) async {
+  final result = await Navigator.push<bool>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => const _BackgroundLocationDisclosurePage(),
+      fullscreenDialog: true,
+    ),
+  );
+  return result ?? false;
+}
+
+class _BackgroundLocationDisclosurePage extends StatelessWidget {
+  const _BackgroundLocationDisclosurePage();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            children: [
+              const SizedBox(height: 40),
+
+              // ── Icon ──────────────────────────────────────────────────────
+              Container(
+                width: 100,
+                height: 100,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: kGreen.withOpacity(0.12),
+                  border: Border.all(color: kGreen.withOpacity(0.3), width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: kGreen.withOpacity(0.2),
+                      blurRadius: 30,
+                      spreadRadius: 5,
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.location_on_rounded,
+                  color: kGreen,
+                  size: 48,
+                ),
+              ),
+
+              const SizedBox(height: 32),
+
+              // ── Title ─────────────────────────────────────────────────────
+              const Text(
+                'Background Location\nAccess',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.white,
+                  height: 1.2,
+                  letterSpacing: -0.5,
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              // ── Disclosure text ────────────────────────────────────────────
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: kCard,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: kBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _disclosureRow(
+                      Icons.my_location_rounded,
+                      'What we collect',
+                      'FIT24 collects your precise location data.',
+                    ),
+                    const SizedBox(height: 16),
+                    _disclosureRow(
+                      Icons.nights_stay_rounded,
+                      'Background usage',
+                      'Location data is collected even when the app is closed or not in use.',
+                    ),
+                    const SizedBox(height: 16),
+                    _disclosureRow(
+                      Icons.fitness_center_rounded,
+                      'Why we need it',
+                      'To accurately track your walks, runs, and cycling activities, calculate distance traveled, and award Fit24 points for your physical activity throughout the day.',
+                    ),
+                  ],
+                ),
+              ),
+
+              const Spacer(),
+
+              // ── Accept button ─────────────────────────────────────────────
+              GestureDetector(
+                onTap: () => Navigator.pop(context, true),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 17),
+                  decoration: BoxDecoration(
+                    gradient: kGreenGrad,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: kGreen.withOpacity(0.4),
+                        blurRadius: 20,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    'Allow Background Location',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // ── Decline button ────────────────────────────────────────────
+              GestureDetector(
+                onTap: () => Navigator.pop(context, false),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 17),
+                  decoration: BoxDecoration(
+                    color: kCard,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: Text(
+                    'No Thanks',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white.withOpacity(0.5),
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 32),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _disclosureRow(IconData icon, String title, String desc) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: kGreen.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: kGreen, size: 20),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                desc,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.white.withOpacity(0.55),
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }

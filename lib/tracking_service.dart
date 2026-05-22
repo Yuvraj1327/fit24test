@@ -14,50 +14,65 @@ import 'profile.dart';
 
 enum ActivityType { walking, running, cycling }
 
+// Speed limits in km/h per activity type
+const Map<ActivityType, double> kSpeedLimits = {
+  ActivityType.walking: 20.0,
+  ActivityType.running: 20.0,
+  ActivityType.cycling: 35.0,
+};
+
 class TrackingState {
   final bool isTracking;
   final bool isPaused;
   final bool isAutoPaused;
+  final bool speedLimitExceeded;
   final ActivityType type;
   final List<LatLng> route;
   final double distance;
   final int duration;
   final int steps;
   final int calories;
+  final double currentSpeed; // km/h
 
   TrackingState({
     this.isTracking = false,
     this.isPaused = false,
     this.isAutoPaused = false,
+    this.speedLimitExceeded = false,
     this.type = ActivityType.walking,
     this.route = const [],
     this.distance = 0,
     this.duration = 0,
     this.steps = 0,
     this.calories = 0,
+    this.currentSpeed = 0,
   });
 
   TrackingState copyWith({
     bool? isTracking,
     bool? isPaused,
     bool? isAutoPaused,
+    bool? speedLimitExceeded,
     ActivityType? type,
     List<LatLng>? route,
     double? distance,
     int? duration,
     int? steps,
     int? calories,
+    double? currentSpeed,
   }) {
     return TrackingState(
       isTracking: isTracking ?? this.isTracking,
       isPaused: isPaused ?? this.isPaused,
       isAutoPaused: isAutoPaused ?? this.isAutoPaused,
+      speedLimitExceeded: speedLimitExceeded ?? this.speedLimitExceeded,
       type: type ?? this.type,
       route: route ?? this.route,
       distance: distance ?? this.distance,
       duration: duration ?? this.duration,
       steps: steps ?? this.steps,
       calories: calories ?? this.calories,
+      currentSpeed: currentSpeed ?? this.currentSpeed,
     );
   }
 
@@ -151,16 +166,37 @@ class TrackingNotifier extends StateNotifier<TrackingState> {
         distanceFilter: 3,
       ),
     ).listen((pos) {
+      // ── Speed limit check ────────────────────────────────────────────
+      // pos.speed is in m/s — convert to km/h
+      final speedKmh = (pos.speed >= 0 ? pos.speed : 0.0) * 3.6;
+      final limit = kSpeedLimits[state.type] ?? 20.0;
+
+      if (speedKmh > limit && state.isTracking) {
+        // Speed limit exceeded — stop the session
+        _stopInternal();
+        state = state.copyWith(
+          isTracking: false,
+          isPaused: false,
+          isAutoPaused: false,
+          speedLimitExceeded: true,
+          currentSpeed: speedKmh,
+        );
+        if (useAudio) {
+          _voice.speak("Speed limit exceeded. Activity stopped.");
+        }
+        return;
+      }
+
       // Auto-Pause / Auto-Resume Logic
       if (useAutoPause) {
         if (pos.speed < 0.5 && !state.isPaused) {
-          state = state.copyWith(isPaused: true, isAutoPaused: true);
+          state = state.copyWith(isPaused: true, isAutoPaused: true, currentSpeed: speedKmh);
           if (useAudio) _voice.speak("Activity auto-paused.");
         } else if (pos.speed >= 0.5 && state.isPaused) {
           // If it was auto-paused, it always resumes.
           // If it was manually paused, it only resumes if useAutoResume is true.
           if (state.isAutoPaused || useAutoResume) {
-            state = state.copyWith(isPaused: false, isAutoPaused: false);
+            state = state.copyWith(isPaused: false, isAutoPaused: false, currentSpeed: speedKmh);
             if (useAudio) _voice.speak("Activity resumed.");
           }
         }
@@ -189,6 +225,7 @@ class TrackingNotifier extends StateNotifier<TrackingState> {
       state = state.copyWith(
         route: [...state.route, latLng],
         distance: newDistance,
+        currentSpeed: speedKmh,
       );
     });
 
@@ -197,6 +234,22 @@ class TrackingNotifier extends StateNotifier<TrackingState> {
         state = state.copyWith(duration: state.duration + 1);
       }
     });
+  }
+
+  /// Stops internal timers/subscriptions without changing state.
+  /// Used by speed limit enforcement to stop before updating state.
+  void _stopInternal() {
+    _sub?.cancel();
+    _stepSub?.cancel();
+    _timer?.cancel();
+    WakelockPlus.disable();
+  }
+
+  /// Clears the speedLimitExceeded flag (call after UI has shown the message).
+  void clearSpeedViolation() {
+    if (state.speedLimitExceeded) {
+      state = state.copyWith(speedLimitExceeded: false);
+    }
   }
 
   void pauseTracking() {

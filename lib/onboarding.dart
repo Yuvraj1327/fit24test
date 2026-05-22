@@ -1091,10 +1091,29 @@ class _PermissionsStepState extends State<_PermissionsStep> {
   }
 
   Future<void> _request() async {
-    await [
+    final bgStatus = await Permission.locationAlways.status;
+    if (!bgStatus.isGranted && mounted) {
+      final proceed = await showBackgroundLocationDisclosure(context);
+      if (!proceed) {
+        await [Permission.activityRecognition].request();
+        await _check();
+        widget.onDone();
+        return;
+      }
+    }
+
+    final results = await [
       Permission.activityRecognition,
       Permission.location,
     ].request();
+
+    if (results[Permission.location] == PermissionStatus.granted) {
+      final currentBg = await Permission.locationAlways.status;
+      if (!currentBg.isGranted) {
+        await Permission.locationAlways.request();
+      }
+    }
+
     await _check();
     widget.onDone();
   }
